@@ -74,3 +74,13 @@ test("existing CLI entry point uses the same lookup offline",t=>{
   assert.equal(invalid.status,1);
   assert.doesNotMatch(invalid.stderr, new RegExp(temp));
 });
+test("long matching lines include the matching term; filename alone is not evidence",t=>{
+  const {a}=fixture(t);
+  const git=(...args)=>execFileSync("git",["-C",a.root,"-c","user.name=Fixture","-c","user.email=fixture@example.invalid","-c","core.hooksPath=/dev/null",...args]).toString().trim();
+  writeFileSync(join(a.root,"docs","guide.md"),"prefix ".repeat(120)+"watchpoint matched near the end. "+ "suffix ".repeat(120));
+  writeFileSync(join(a.root,"docs","spectral-arcade.md"),"# Unrelated instructions.");
+  git("add","--all");git("commit","-qm","long evidence test");
+  const tool=createRepositoryTool([{...a,commit:git("rev-parse","HEAD")}]);
+  assert.match(tool.search("watchpoint",[a.id]).sources[0].excerpt,/^….*watchpoint matched near the end.*…$/);
+  assert.equal(tool.search("spectral arcade",[a.id]).sources.length,0);
+});
