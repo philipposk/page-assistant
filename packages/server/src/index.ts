@@ -10,3 +10,5 @@ export { JsonFileTicketStore } from "./ticketFileStore.js";
 export { UsageMeter, usageDashboardHtml } from "./usage.js";
 export type { UsageSnapshot } from "./usage.js";
 export { envInt, envBool, trustProxySetting } from "./env.js";
+export { createRepositoryTool } from "./repositories.js";
+export type { RepositoryAttachment, RepositorySource, RepositoryTool } from "./repositories.js";
