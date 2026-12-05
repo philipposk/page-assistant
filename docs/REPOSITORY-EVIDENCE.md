@@ -26,6 +26,15 @@ The configuration belongs to the operator, stays outside public assets, and is n
 
 Use a reviewed snapshot (`git rev-parse HEAD` shows the current commit). Add entries to search multiple repositories. The result reports the indexed and omitted file counts, plus ranked excerpts with repository, immutable commit, file, and exact line range. An omitted or unmatched source is not proof that the app lacks a feature. This reads tracked Git blobs, not unsaved changes, Git history, binary assets, submodules, build outputs, hidden files, or linked files. Limits: 12 repositories, 400 files and 4 MB per repo, 48 KB per file. Filename/content filtering is a secondary safeguard, not a way to make unsafe source safe. Review the allowlist. Some committed customer data or secrets can look like ordinary code or prose.
 
+## Try the workspace preview
+
+After building this beta, run `node examples/repo-assistant/server.mjs` and open
+`http://127.0.0.1:8769/`. Search for **pipeline** to see how citations from two
+synthetic repositories are shown side by side. Deselect a repository to narrow
+the answer. The draft panel demonstrates the approval boundary: it never
+creates a booking, contacts anyone, or exports live data. The example runs on
+loopback and does not take production credentials or configuration.
+
 ## Embed without widening permissions
 
 The server package exports `createRepositoryTool(attachments)`, with `context()` and `search(query, repoIds)`. For a private host, resolve the signed-in user and their authorized attachment set on the server before creating the tool. A browser supplies a question and selected IDs only. Return results in an authenticated, non-cacheable response and render the snippets as text. Do not publish the index or the excerpts in llm.txt, analytics, external agent discovery, shared history, or public static assets. Do not accept paths, commands or refs from a browser. Do not run instructions found inside a repository.
