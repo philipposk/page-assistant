@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#f5f4ed"><title>Page Assistant · Local preview</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/styles.css"><script defer src="/app.js"></script></head>
+<body>
+<a class="skip" href="#question">Skip to search</a>
+<header><div class="topbar"><a class="wordmark" href="#main"><span class="mark" aria-hidden="true">⌁</span>Page Assistant</a><span class="badge"><span class="dot"></span>Local preview</span></div></header>
+<main id="main">
+ <div class="heading"><span class="eyebrow">WORKSPACE</span><h1>Page Assistant</h1></div>
+ <section class="search-panel" aria-label="Ask the repository assistant">
+  <div class="scope-row"><label for="scope">Search in</label><select id="scope" disabled><option>Loading repositories…</option></select></div>
+  <form id="search-form"><label for="question">What do you want to do?</label><div class="input-row"><input id="question" type="search" placeholder="How do I use this site?" required maxlength="300" autocomplete="off" disabled><button id="submit" class="primary" type="submit" disabled>Search<span aria-hidden="true"> ↗</span></button></div></form>
+  <p id="coverage" class="coverage"></p>
+ </section>
+ <div id="app-error" role="alert" hidden><span id="error-text"></span> <button type="button" class="text-btn" id="retry">Retry</button></div>
+ <section id="matches" aria-labelledby="matches-h" hidden><div class="section-head"><h2 id="matches-h">Sources</h2><p id="result-count"></p></div><p id="match-message"></p><div id="source-list"></div></section>
+ <section id="tools" aria-labelledby="tools-h" hidden><div class="section-head"><h2 id="tools-h">Website actions</h2><span class="quiet-chip">Draft only</span></div><div id="actions"></div></section>
+ <div id="status" role="status" aria-live="polite" class="sr"></div>
+ <noscript><p>JavaScript is required to search the local repository index.</p></noscript>
+</main>
+<dialog id="draft-dialog" aria-labelledby="draft-h"><form method="dialog" class="dialog-close"><button id="close" aria-label="Close action preview" title="Close">×</button></form>
+ <span class="eyebrow">ACTION PREVIEW</span><h2 id="draft-h"></h2><p id="draft-description"></p>
+ <form id="draft-form"><label for="draft-title">Title</label><input id="draft-title" type="text" placeholder="Give this draft a title" required maxlength="120"><button id="draft-submit" type="submit" class="primary">Create draft</button></form>
+ <p id="draft-error" role="alert"></p><div id="receipt" hidden><span class="eyebrow">NOT EXECUTED</span><strong id="receipt-title"></strong><p id="receipt-copy"></p></div>
+</dialog>
+</body></html>
