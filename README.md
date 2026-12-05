@@ -432,3 +432,7 @@ MIT © Philippos Kontistakis
 - **[AGENTS.md](./AGENTS.md)** — read this first when embedding in another app
 - **[INTEGRATION.md](./INTEGRATION.md)** — full setup checklist
 - **[SECURITY.md](./SECURITY.md)** — production hardening
+
+## Repository evidence beta
+
+For local, read-only questions over approved Git snapshots, see [Repository evidence](docs/REPOSITORY-EVIDENCE.md).
