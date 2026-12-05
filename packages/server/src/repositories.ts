@@ -120,16 +120,26 @@ export function createRepositoryTool(attachments: readonly RepositoryAttachment[
           const pathWords=wordSet(path);
           let best: Match|undefined;
           lines.forEach((value,i)=>{
-            const lineWords=wordSet(value);
-            let weight=0;
-            for (const w of words) {
-              if (lineWords.has(w)) weight+=3;
-              else if (lineWords.has(w+'s') || (w.endsWith('s')&&lineWords.has(w.slice(0,-1)))) weight+=2;
-              if (pathWords.has(w)) weight+=1;
+            let bodyWeight=0;
+            let pathWeight=0;
+            let firstHit: number|undefined;
+            for (const word of value.matchAll(/[\p{L}\p{N}]+/gu)) {
+              const token=word[0].toLowerCase();
+              const exact=words.includes(token);
+              if (!exact && !words.some(w=>token===w+'s'||w===token+'s')) continue;
+              firstHit??=word.index;
+              bodyWeight+=exact ? 3 : 2;
             }
-            if (weight<2 || (best && best.weight>=weight)) return;
+            if (firstHit===undefined) return; // A filename alone is not evidence.
+            for(const word of words) if(pathWords.has(word)) pathWeight++;
+            const weight=Math.min(bodyWeight,30)+pathWeight;
+            if (best && best.weight>=weight) return;
             const start=Math.max(0,i-1), end=Math.min(lines.length,i+2);
-            best={repo:id,path,commit,line:start+1,endLine:end,excerpt:lines.slice(start,end).map(l=>l.slice(0,240)).join('\n'),weight};
+            const excerpt=lines.slice(start,end).map((text,n)=>{
+              const offset=n+start===i ? Math.max(0,firstHit-65) : 0;
+              return (offset>0 ? '…' : '')+text.slice(offset,offset+240)+(text.length>offset+240 ? '…' : '');
+            }).join('\n');
+            best={repo:id,path,commit,line:start+1,endLine:end,excerpt,weight};
           });
           if (best) perRepo.push(best);
         }
