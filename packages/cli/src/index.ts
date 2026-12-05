@@ -3,18 +3,19 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, resolve } from "node:path";
-import { createServer, JsonFileTicketStore, type ServerConfig } from "@page-assistant/server";
+import { createServer, createRepositoryTool, JsonFileTicketStore, type ServerConfig } from "@page-assistant/server";
+
+const [cmd, ...args] = process.argv.slice(2);
 
 // Load a local .env if present so `serve` behaves like the server's own bin.ts
 // (keys, PA_AUTH_TOKEN, PORT). Node 20.12+/22 built-in; ignore if the file is absent.
 try {
-  (process as NodeJS.Process & { loadEnvFile?: (p?: string) => void }).loadEnvFile?.();
+  if (cmd !== "repo-search") (process as NodeJS.Process & { loadEnvFile?: (p?: string) => void }).loadEnvFile?.();
 } catch {
   /* no .env — fine */
 }
 
 const VERSION = readVersion();
-const [cmd, ...args] = process.argv.slice(2);
 const serverUrl = (process.env.PA_SERVER_URL ?? "http://localhost:8787").replace(/\/$/, "");
 const authToken = process.env.PA_AUTH_TOKEN;
 
@@ -31,6 +32,9 @@ function readVersion(): string {
 
 async function main() {
   switch (cmd ?? "help") {
+    case "repo-search":
+      repoSearch(args);
+      break;
     case "health":
       await health();
       break;
@@ -50,6 +54,7 @@ Usage:
   page-assistant health              Check backend health
   page-assistant chat <message>      Send message to /v1/agent
   page-assistant models              List available LLM models
+  page-assistant repo-search <trusted-config.json> <query>  Search locally without AI
   page-assistant serve [port]        Start standalone proxy server
 
 Serve flags:
@@ -67,6 +72,25 @@ Notes:
 Env: PA_SERVER_URL, PA_AUTH_TOKEN, PORT, PA_CORS_ORIGIN, PA_TICKETS_FILE
      A local .env is loaded automatically if present.
 `);
+  }
+}
+
+function repoSearch(args: string[]) {
+  const [config, ...words] = args;
+  const query = words.join(" ").trim();
+  if (!config || !query) {
+    console.error("Usage: page-assistant repo-search <trusted-config.json> <query>");
+    process.exitCode = 1;
+    return;
+  }
+  try {
+    const attachments = JSON.parse(readFileSync(config, "utf8"));
+    const tool = createRepositoryTool(attachments);
+    const repos = tool.context();
+    console.log(JSON.stringify({ repos, ...tool.search(query, repos.map(repo=>repo.id)) }, null, 2));
+  } catch {
+    console.error("Could not search repositories. Check trusted paths, pinned commits, and the query.");
+    process.exitCode = 1;
   }
 }
 
