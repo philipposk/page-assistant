@@ -30,10 +30,33 @@ function fixture(t) {
   return {temp,a:repo("store-web","# Guide\nPipeline filters are at the top.\nUse the export menu.\n"),b:repo("store-api","# Guide\nPipeline stage names are returned here.\n")};
 }
 
+test("bilingual questions find the relevant workflow, not repeated code keywords",t=>{
+  const {a}=fixture(t);
+  const git=(...args)=>execFileSync("git",["-C",a.root,"-c","user.name=Fixture","-c","user.email=fixture@example.invalid","-c","core.hooksPath=/dev/null",...args]).toString().trim();
+  writeFileSync(join(a.root,"docs","guide.md"),"Du kan ændre din aftale via Mine aftaler.\nEksportér salgspipelinen fra menuen.\n");
+  writeFileSync(join(a.root,"docs","math.ts"),"export const Pipeline = Math.min(1,2);\n");
+  writeFileSync(join(a.root,"docs","layout.css"),".example {min-width: 24rem}\n");
+  writeFileSync(join(a.root,"docs","echo.md"),"Pipeline ".repeat(100));
+  writeFileSync(join(a.root,"docs","example-command.md"),'node packages/cli/dist/index.js repo-search config.json "How do I export the pipeline?"');
+  writeFileSync(join(a.root,"docs","wire.ts"),"export function exportPipeline() {}\n");
+  git("add","--all");git("commit","-qm","bilingual retrieval fixture");
+  const tool=createRepositoryTool([{...a,commit:git("rev-parse","HEAD")}]);
+  for(const [q, path] of [
+    ["Hvordan ændrer jeg min aftale?", ["docs/guide.md"]],
+    ["How do I export the pipeline?", ["docs/guide.md","docs/wire.ts"]],
+    ["Hvordan eksporterer jeg salgspipelinen?", ["docs/guide.md","docs/wire.ts"]],
+    ["Eksportér salgspipelinen".normalize("NFD"), ["docs/guide.md","docs/wire.ts"]],
+    ["Hvor finder jeg min faktura?", []],
+    ["How do I delete the pipeline?", []],
+    ["Hvordan gør jeg det?", []],
+  ]) assert.deepEqual(tool.search(q,[a.id]).sources.map(s=>s.path),path,q);
+});
+
 test("all selected repositories have pinned citations; missing excerpts are honest",t=>{
   const {a,b}=fixture(t);
   const tool=createRepositoryTool([a,b]);
-  const result=tool.search("Where are the pipeline filters?",[a.id,b.id]);
+  const result=tool.search("Where is the pipeline?",[a.id,b.id]);
+  assert.deepEqual(tool.search("Where are the pipeline filters?",[a.id,b.id]).sources.map(s=>s.repo),[a.id]);
   assert.deepEqual(result.sources.map(s=>s.repo),[a.id,b.id]);
   assert.equal(result.sources[0].commit,a.commit);
   assert.equal(result.sources[0].path,"docs/guide.md");

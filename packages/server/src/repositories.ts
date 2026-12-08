@@ -28,12 +28,62 @@ const excludedPath = /(?:^|\/)(?:\.[^/]+|node_modules|vendor|coverage|dist|build
 const textPath = /(?:\.(?:mdx?|txt|json|ya?ml|toml|tsx?|jsx?|m?js|py|rb|rs|go|java|swift|css|html|sql|sh)|(?:^|\/)(?:README|Makefile|Dockerfile|AGENTS))$/i;
 const secretText = /-----BEGIN [^-\n]+ PRIVATE KEY-----|\b(?:sk-(?:proj-|ant-|or-)?[a-z0-9_-]{20,}|gh[pousr]_[a-z0-9_]{20,}|github_pat_[a-z0-9_]{20,}|AKIA[A-Z0-9]{16})\b|\b(?:password|client_secret|api[_-]?key|access[_-]?token|bearer)\b["']?\s*(?:[:=]\s*|\s+)["'][^"'\n]{12,}["']/i;
 const decimal = /^[0-9]+$/;
-const stop = new Set('a an how can i do does the this it is in of to can we for tell me about use what where find and or get'.split(' '));
+const stop = new Set((
+  'a an how can i do does the this it is are was were be been being have has had in of to we for tell me about use what where find and or get my your handle handles handled '+
+  'hvordan hvor hvad hvilken hvilke jeg vi du man kan skal må er har det den de en et min mit mine din dit dine '+
+  'på til fra om af og eller som ved med i at der her gør finder se vis mig'
+).split(' '));
 const MAX_FILES = 400;
 const MAX_FILE_BYTES = 48_000;
 const DATA_LIMIT = 4_000_000;
-const tokenize = (input: string) => input.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-const terms = (input: string) => Array.from(new Set(tokenize(input))).filter(t=>t.length > 1 && !stop.has(t)).slice(0,12);
+const concepts = new Map<string,string>();
+const aliases = new Map<string,string[]>();
+const actions = new Set(['export','change','delete','create','import','cancel']);
+for (const [head, ...variants] of [
+  ['export','exports','exporting','exported','eksport','eksporter','eksportér','eksporterer','eksportere'],
+  ['change','changes','changing','changed','ændr','ændre','ændrer','ændring'],
+  ['delete','deletes','deleting','deleted','slet','slette','sletter'],
+  ['create','creates','creating','created','opret','oprette','opretter'],
+  ['import','imports','importing','imported','importer','importér','importere','importerer'],
+  ['cancel','cancels','canceled','cancelled','annuller','annullér','annullere','aflys','aflyse','aflyser'],
+  ['pipeline','pipelines','salgspipeline','salgspipelinen','pipelinens','pipelinen'],
+  ['aftale','aftalen','aftaler','aftalerne'],
+  ['faktura','fakturaen','fakturaer','invoice','invoices'],
+  ['filter','filters','filtrene','filtre','filteret'],
+]) {
+  aliases.set(head,[head,...variants]);
+  for (const word of [head,...variants]) concepts.set(word,head);
+}
+const normalized = (word:string) => word.toLowerCase().normalize('NFC');
+const concept = (word:string) => concepts.get(word) ?? (word.length>4 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0,-1) : word);
+const sourceWords = /[\p{L}\p{M}\p{N}]+/gu;
+const codePath = /\.[cm]?[jt]sx?$/i;
+const moduleKeyword = /^\s*(?:export|import)\b/;
+const queryExample = /^\s*(?:node|npx|npm|pnpm|page-assistant)\b[^\n]*\brepo-search\b/;
+
+// Split camelCase identifier parts while retaining the UTF-16 offsets the
+// excerpt slicer expects. Keep accented words intact.
+function* searchableWords(value:string): Generator<{token:string;offset:number}> {
+  for (const raw of value.matchAll(sourceWords)) {
+    const word=raw[0], offset=raw.index;
+    const token=normalized(word);
+    yield {token,offset};
+    if (/^[A-Za-z0-9]+$/.test(word) && /[a-z][A-Z]|[A-Z]{2}[a-z]/.test(word)) {
+      for (const part of word.matchAll(/[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+/g)) {
+        if (part[0].length<word.length) yield {token:normalized(part[0]),offset:offset+part.index};
+      }
+    }
+  }
+}
+
+function queryTerms(query:string) {
+  const relevant = new Map<string,string>();
+  for (const {token} of searchableWords(query)) {
+    if (token.length>1 && !stop.has(token)) relevant.set(concept(token),token);
+    if (relevant.size>=12) break;
+  }
+  return relevant;
+}
 
 function git(dir: string, args: string[], maxBuffer=8_000_000, input?: string) {
   // Fixed Git verbs and validated object identifiers only. No shell, filters, network, or repo instructions.
@@ -110,29 +160,44 @@ export function createRepositoryTool(attachments: readonly RepositoryAttachment[
           new Set(repoIds).size!==repoIds.length || repoIds.some(id=>typeof id!=='string'||!repos.has(id))) {
         throw new Error('Choose an attached repository and enter a question (up to 300 characters).');
       }
-      const words=terms(query);
+      const words=queryTerms(query);
+      const requestedActions=[...words.keys()].filter(w=>actions.has(w));
+      const requestedTopics=words.size-requestedActions.length;
+      const minimumTopics=requestedTopics <= 2 ? requestedTopics : Math.ceil(requestedTopics*.6);
+      // A substring prefilter only avoids tokenizing lines that cannot match.
+      // It is not evidence itself; precise, Unicode-aware checks follow.
+      const spellings=[...words.keys()].flatMap(key=>aliases.get(key) ?? [key]);
+      if (!spellings.length) return {sources:[],message:'No matching excerpt in the indexed files. Try a feature name or fewer words.'};
       const scored: Match[][]=[];
       for (const id of repoIds) {
         const {commit,files}=repos.get(id)!;
         const perRepo: Match[]=[];
         for (const {path,lines} of files) {
-          const wordSet = (value:string)=>new Set(tokenize(value));
-          const pathWords=wordSet(path);
+          const pathWords=new Set([...searchableWords(path)].map(w=>concept(w.token)));
+          const pathWeight=Math.min(3,[...words.keys()].filter(word=>pathWords.has(word)).length);
+          const isCode=codePath.test(path);
           let best: Match|undefined;
           lines.forEach((value,i)=>{
-            let bodyWeight=0;
-            let pathWeight=0;
+            const lower=normalized(value);
+            if (!spellings.some(word=>lower.includes(word)) || queryExample.test(value)) return;
+            const declaration=isCode ? moduleKeyword.exec(value) : null;
+            const hits=new Map<string,boolean>();
             let firstHit: number|undefined;
-            for (const word of value.matchAll(/[\p{L}\p{N}]+/gu)) {
-              const token=word[0].toLowerCase();
-              const exact=words.includes(token);
-              if (!exact && !words.some(w=>token===w+'s'||w===token+'s')) continue;
-              firstHit??=word.index;
-              bodyWeight+=exact ? 3 : 2;
+            for (const {token,offset} of searchableWords(value)) {
+              // TypeScript's module keyword does not constitute a product feature.
+              if (declaration && offset < declaration[0].length) continue;
+              const key=concept(token);
+              if (!words.has(key)) continue;
+              hits.set(key, Boolean(hits.get(key)) || words.get(key)===token);
+              firstHit??=offset;
             }
-            if (firstHit===undefined) return; // A filename alone is not evidence.
-            for(const word of words) if(pathWords.has(word)) pathWeight++;
-            const weight=Math.min(bodyWeight,30)+pathWeight;
+            const actionMatches=requestedActions.filter(key=>hits.has(key)).length;
+            const topicMatches=hits.size-actionMatches;
+            if (firstHit===undefined || topicMatches<minimumTopics || actionMatches!==requestedActions.length) return;
+            const exactness=[...hits.values()].filter(Boolean).length;
+            // Unique concept coverage outranks repeated keywords. Paths only
+            // break ties and never contribute to the evidence threshold.
+            const weight=hits.size*20 + exactness + pathWeight + (/\.mdx?$/i.test(path) ? 3 : 0);
             if (best && best.weight>=weight) return;
             const start=Math.max(0,i-1), end=Math.min(lines.length,i+2);
             const excerpt=lines.slice(start,end).map((text,n)=>{

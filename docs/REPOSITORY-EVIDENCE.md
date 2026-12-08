@@ -44,3 +44,27 @@ This beta's search is deterministic. It uses no LLM, sends no source to a provid
 For doing things on the site, register individual actions through the existing capability interface, never through an arbitrary shell, URL, browser click or database executor. Reuse the app's auth and APIs. Stage consequential actions for an explicit user decision; recheck permissions and validate inputs when acting. Keep a per-host list of implemented and unsupported actions.
 
 References: [Git tree enumeration](https://git-scm.com/docs/git-ls-tree), [Git object reads](https://git-scm.com/docs/git-cat-file), [GitHub App permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app).
+
+## Search precision and verification
+
+The evidence beta now recognizes common Danish and English question wording
+plus a small set of explicit product terms/inflections. Terms must be present
+in the cited line at the required coverage; a recognized requested action
+such as export or cancel must also be present. Repeated words and filenames
+by themselves cannot make a source evidence. JS/TS module keywords and
+repo-search example command lines are not workflow evidence. A camel-case
+name such as `exportPipeline` can still be relevant implementation evidence.
+This intentionally prefers no result to guessing; use a precise feature name
+if relevant information spans several lines. It is not open-ended translation
+or proof that an action exists in a running host. Any finding in `examples/`
+is sample code and should be described as such.
+
+Measured on the same 25 allowlisted public SDK files at `7ae4651`: after 20
+warm-up lookups, 100 interleaved lookups per version on the Mac (Node 26,
+five fixed questions) gave **3.24 → 1.88 ms median**, **3.64 → 3.32 ms p95**.
+Lookup only, not auth, LLM or chat latency. The original misidentified CSS/TS
+as evidence for Danish appointment and invoice questions; the new version
+abstained on that SDK corpus, while a separate fixture with an actual Danish
+appointment guide returned the correct excerpt. The rate-limits question
+still found the server documentation. No dependencies, permissions, model
+calls, host mutations, publish or deploy changed.
