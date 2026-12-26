@@ -1,4 +1,4 @@
-import type { ChatSession, ChatGroup, ChatHistoryStore } from "./chatHistory.js";
+import type { ChatSession, ChatHistoryStore } from "./chatHistory.js";
 import { CHAT_HISTORY_CHANGE_EVENT } from "./chatHistory.js";
 import { DEFAULT_STRINGS, fmt, type WidgetStrings } from "./strings.js";
 
@@ -94,7 +94,7 @@ export class ChatSidebar {
   private searchInput!: HTMLInputElement;
   private ctxMenu?: HTMLDivElement;
   private ctxMenuAnchor?: HTMLElement;
-  private showLimit = PAGE_SIZE;
+  private sectionLimits = new Map<string, number>();
   private query = "";
   private onHistoryChange = () => this.refresh();
   private outsideClickHandler?: (e: Event) => void;
@@ -118,7 +118,8 @@ export class ChatSidebar {
     this.searchInput.placeholder = this.s.sidebarSearch;
     this.searchInput.setAttribute("aria-label", this.s.sidebarSearch);
     this.searchInput.oninput = () => {
-      this.query = this.searchInput.value;
+      this.query = this.searchInput.value.trim();
+      this.sectionLimits.clear();
       this.handlers.onSearch(this.query);
       this.refresh();
     };
@@ -161,7 +162,7 @@ export class ChatSidebar {
   refresh() {
     this.closeContextMenu();
     this.listEl.innerHTML = "";
-    const sessions = this.query ? this.store.search(this.query) : this.store.list();
+    const sessions = this.query ? this.store.search(this.query) : this.store.list(true);
     const groups = this.store.listGroups();
     const pinned = sessions.filter((s) => s.pinned && !s.archived);
     const unpinned = sessions.filter((s) => !s.pinned && !s.archived);
@@ -187,35 +188,35 @@ export class ChatSidebar {
     for (const g of groups) {
       const items = grouped.get(g.id);
       if (!items?.length) continue;
-      this.addSection(g.name);
-      for (const s of items.slice(0, this.showLimit)) this.addItem(s);
+      this.addPage("group:" + g.id, g.name, items);
     }
 
-    if (ungrouped.length) {
-      this.addSection(this.s.sidebarRecent);
-      const visible = ungrouped.slice(0, this.showLimit);
-      for (const s of visible) this.addItem(s);
-      if (ungrouped.length > this.showLimit) {
-        const more = el("button", "show-more") as HTMLButtonElement;
-        more.textContent = fmt(this.s.sidebarShowMore, { count: String(ungrouped.length - this.showLimit) });
-        more.onclick = () => {
-          this.showLimit += PAGE_SIZE;
-          this.refresh();
-        };
-        this.listEl.appendChild(more);
-      }
-    }
-
-    if (archived.length) {
-      this.addSection(this.s.sidebarArchived);
-      for (const s of archived.slice(0, 5)) this.addItem(s);
-    }
+    this.addPage("recent", this.s.sidebarRecent, ungrouped);
+    this.addPage("archived", this.s.sidebarArchived, archived, 5);
 
     if (!sessions.length) {
       const empty = el("div", "section-label");
       empty.textContent = this.s.sidebarEmpty;
       this.listEl.appendChild(empty);
     }
+  }
+
+  private addPage(key: string, label: string, sessions: ChatSession[], initial = PAGE_SIZE) {
+    if (!sessions.length) return;
+    this.addSection(label);
+    const limit = this.sectionLimits.get(key) ?? initial;
+    for (const session of sessions.slice(0, limit)) this.addItem(session);
+    const next = Math.min(PAGE_SIZE, sessions.length - limit);
+    if (next <= 0) return;
+    const more = el("button", "show-more") as HTMLButtonElement;
+    more.type = "button";
+    more.textContent = fmt(this.s.sidebarShowMore, { count: String(next) });
+    more.setAttribute("aria-label", label + ": " + more.textContent);
+    more.onclick = () => {
+      this.sectionLimits.set(key, limit + next);
+      this.refresh();
+    };
+    this.listEl.appendChild(more);
   }
 
   private addSection(label: string) {
